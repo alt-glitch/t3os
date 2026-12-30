@@ -3,7 +3,7 @@
 # puts the same ones into the installer, so that first boot finds them there.
 
 # T3OS_PLATFORM (from build.sh). A PC from before this setting has none.
-. /etc/t3os/settings 2>/dev/null || true
+[[ ! -r /etc/t3os/settings ]] || . /etc/t3os/settings
 
 # kdump holds 512 MB of RAM for crash dumps that nobody reads.
 unwanted_packages=(snapd kdump-tools)

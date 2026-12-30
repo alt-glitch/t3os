@@ -40,5 +40,11 @@ cd nvidia-linux-utils/nvidia-display-carveout
 sudo ./nvidia-display-carveout.sh --set-display-carveout 4096
 ```
 
+On BIOS 303 of the ASUS P14 the script stops with `DISP_FRM_POLICY is absent or invalid`, because
+this firmware does not report the sizes that it allows. Omarchy's
+[omarchy-apply-n1x-gpu-memory](https://github.com/omacom/omarchy/blob/quattro/bin/omarchy-apply-n1x-gpu-memory)
+shows how to write the same setting directly. That worked on a P14 with 64 GB: Linux went from 31 to
+57 GB. Save the old value first. The setting is in the firmware, so it stays after a reinstall.
+
 The NVIDIA image is a desktop, and t3os leaves its login screen off. `sudo systemctl start gdm`
 opens it.

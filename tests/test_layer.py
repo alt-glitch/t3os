@@ -1,5 +1,6 @@
 """The package layer: what build.sh downloads and puts on the ISO, without a real ISO or network."""
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -216,6 +217,23 @@ class LayerTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 wifi = (self.cache / "stage/t3os/wifi.yaml").read_text()
                 self.assertIn(f'password: "{quoted}"', wifi)
+
+    def test_the_pc_gets_all_wifi_networks(self):
+        more = self.tmp / "more.json"
+        settings = {"T3OS_LAYER": str(self.tmp / "id.pub"), "WIFI_NETWORKS_FILE": str(more)}
+        more.write_text(json.dumps({"Office": "office pass", "Sam's": "phone pass"}))
+        result = self.build(**settings, WIFI_SSID="Home", WIFI_PASS="home pass")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wifi = (self.cache / "stage/t3os/wifi.yaml").read_text()
+        self.assertEqual(dict(re.findall(r'^        "(.*)":\n          password: "(.*)"$', wifi, re.M)),
+                         {"Home": "home pass", "Office": "office pass", "Sam's": "phone pass", "Sam’s": "phone pass"})
+        self.assertIn("Set WIFI_SSID too", self.build(**settings).stderr)
+        for text in ('{"Office": "short"}', '{"Office": 12345678}', '["Office"]', "Office: secret-word"):
+            with self.subTest(text=text):
+                more.write_text(text)
+                result = self.build(**settings, WIFI_SSID="Home", WIFI_PASS="home pass")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("secret-word", result.stdout + result.stderr)
 
     def test_settings_that_the_pc_would_refuse_stop_the_build(self):
         layer = {"T3OS_LAYER": str(self.tmp / "id.pub")}

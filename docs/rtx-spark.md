@@ -18,7 +18,8 @@ Do these in Windows. They are hard to do later.
 
 Put `T3OS_PLATFORM=rtx-spark` in `build.env`, next to the settings of
 [setup-by-hand.md](setup-by-hand.md). These laptops have no Ethernet port, so set `WIFI_SSID` and
-`WIFI_PASS_FILE` too, or use a USB adapter. Then run `stick/build.sh` and `stick/flash.sh`.
+`WIFI_PASS_FILE` too, or use a USB adapter. `WIFI_NETWORKS_FILE` adds
+[more networks](../stick/README.md#settings). Then run `stick/build.sh` and `stick/flash.sh`.
 
 Start the laptop from the stick (ASUS: press Esc at power-on), and pick ERASE.
 

@@ -26,6 +26,7 @@
 #                                 (docs/security.md). DO_NOT_TRACK=1 does the same.
 #   WIFI_SSID, WIFI_PASS_FILE     Wi-Fi. WIFI_PASS also works, but keep
 #                                 secrets out of command lines.
+#   WIFI_NETWORKS_FILE            more Wi-Fi networks: {"name": "password", ...}
 #   TS_AUTHKEY_FILE, TS_TAGS      Tailscale: an auth key (tskey-auth-...) or an
 #                                 OAuth client secret (tskey-client-..., needs
 #                                 TS_TAGS, default tag:box). TS_AUTHKEY works too.
@@ -163,7 +164,7 @@ import os, shlex, sys
 allowed = {
     "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_PLATFORM", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
-    "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
+    "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "WIFI_NETWORKS_FILE", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
 }
 sys.stdout.reconfigure(encoding="utf-8")
@@ -263,6 +264,7 @@ if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}
   bytes=$(printf %s "$WIFI_PASS" | wc -c)
   ((bytes >= 8 && bytes <= 63)) || fail "the Wi-Fi password must have 8 to 63 characters"
 fi
+[[ -z ${WIFI_NETWORKS_FILE:-} || -n ${WIFI_SSID:-} ]] || fail "WIFI_NETWORKS_FILE is for more networks. Set WIFI_SSID too"
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
 
 fetch_iso
@@ -351,14 +353,30 @@ PY
 
 if [[ -n ${WIFI_SSID:-} ]]; then
   # Apple devices type ’ for ', and routers keep it, so list both spellings.
-  python3 - "$WIFI_SSID" 3<<<"${WIFI_PASS:?WIFI_PASS_FILE is required with WIFI_SSID}" \
+  python3 - "$WIFI_SSID" ${WIFI_NETWORKS_FILE:+"$WIFI_NETWORKS_FILE"} 3<<<"${WIFI_PASS:?WIFI_PASS_FILE is required with WIFI_SSID}" \
     >"$stage/t3os/wifi.yaml" <<'PY'
-import json, sys
-ssid, password = sys.argv[1], open(3).read().rstrip("\n")
-names = dict.fromkeys([ssid, ssid.replace("'", "’"), ssid.replace("’", "'")])
-# A name has at most 32 bytes, and ’ takes three. One name that is too long would
-# make the PC refuse all of its Wi-Fi settings.
-names = [name for name in names if len(name.encode()) <= 32] or sys.exit("build: WIFI_SSID is longer than 32 bytes")
+import json, re, sys
+networks = {}
+for path in sys.argv[2:]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            networks = json.load(f)
+        assert all(isinstance(password, str) for password in networks.values())
+    except (OSError, ValueError, AttributeError, AssertionError):
+        sys.exit('build: WIFI_NETWORKS_FILE must be a file with {"name": "password", ...}')
+    for ssid, password in networks.items():
+        # The same rule as for WIFI_PASS.
+        if not (8 <= len(password.encode()) <= 63 or re.fullmatch("[0-9A-Fa-f]{64}", password)):
+            sys.exit(f"build: the Wi-Fi password of {ssid} must have 8 to 63 characters")
+networks = {**networks, sys.argv[1]: open(3).read().rstrip("\n")}
+passwords = {}
+for ssid, password in networks.items():
+    # A name has at most 32 bytes, and ’ takes three. One name that is too long would
+    # make the PC refuse all of its Wi-Fi settings.
+    names = [name for name in (ssid, ssid.replace("'", "’"), ssid.replace("’", "'")) if len(name.encode()) <= 32]
+    if not names:
+        sys.exit(f"build: the Wi-Fi name {ssid} is longer than 32 bytes")
+    passwords.update(dict.fromkeys(names, password))
 
 # Netplan rejects JSON surrogate pairs. Keep UTF-8 except where YAML rejects a
 # character or reads it as a space. t3os feedback also reads these strings as JSON.
@@ -368,7 +386,7 @@ def quote(value):
     return json.dumps(value, ensure_ascii=False).translate(escapes)
 
 print("      access-points:")
-for name in names:
+for name, password in passwords.items():
     print(f"        {quote(name)}:")
     print(f"          password: {quote(password)}")
 PY
@@ -471,6 +489,7 @@ row "SSH public keys" "${SSH_KEYS_FILE:-https://github.com/${GITHUB_USER:-}.keys
 echo "  SSH keys that can log in: $(grep -c . "$stage/t3os/authorized_keys")"
 row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
+if [[ -n ${WIFI_NETWORKS_FILE:-} ]]; then row "More Wi-Fi" "$WIFI_NETWORKS_FILE"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
 if [[ -n ${T3OS_PASSWORD_HASH:-} ]]; then row "Password hash" T3OS_PASSWORD_HASH; fi
 echo

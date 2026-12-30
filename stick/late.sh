@@ -58,6 +58,12 @@ if [ "$T3OS_PLATFORM" = rtx-spark ]; then
   # The image is a desktop. Agents use their own screens, so its login screen stays off and
   # leaves the GPU and its memory to them. `sudo systemctl start gdm` opens it.
   curtin in-target -- systemctl set-default multi-user.target
+  # BIOS 303 of the ASUS P14 hides the power controller (SSPM) from an OS that says it is
+  # Windows 2022, and Linux does. Then the built-in keyboard, touchpad and sound do not work.
+  cat >"$t/etc/default/grub.d/90-rtx-spark-acpi.cfg" <<'EOF'
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT acpi_osi=\"!Windows 2022\""
+EOF
+  curtin in-target -- update-grub
 fi
 
 # Remove `console=tty9` from the installed system: Ubuntu copies boot flags over,

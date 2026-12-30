@@ -63,6 +63,11 @@ if [ "$T3OS_PLATFORM" = rtx-spark ]; then
   cat >"$t/etc/default/grub.d/90-rtx-spark-acpi.cfg" <<'EOF'
 GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT acpi_osi=\"!Windows 2022\""
 EOF
+  # The login screen never changes, and some of these laptops have an OLED. Turn the screen
+  # off after a minute without a key press, so that it does not burn in.
+  cat >"$t/etc/default/grub.d/91-oled-blank.cfg" <<'EOF'
+GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT consoleblank=60"
+EOF
   curtin in-target -- update-grub
 fi
 

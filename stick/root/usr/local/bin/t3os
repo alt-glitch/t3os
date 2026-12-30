@@ -562,7 +562,7 @@ def append(entry: dict) -> None:
 
 
 def agent() -> str:
-    names = {"CLAUDECODE": "claude", "CODEX_THREAD_ID": "codex"}
+    names = {"CLAUDECODE": "claude", "CODEX_THREAD_ID": "codex", "HERMES_SESSION_ID": "hermes"}
     return next((name for key, name in names.items() if os.environ.get(key)), "unknown")
 
 

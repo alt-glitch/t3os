@@ -10,7 +10,7 @@ interactive-sections: []
 locale: en_US.UTF-8
 keyboard: {layout: us}
 timezone: @TIMEZONE@
-source: {id: ubuntu-server}
+source: {id: @SOURCE@}
 # No interfaces during install. late.sh writes the real network config.
 network:
   version: 2
@@ -38,6 +38,8 @@ identity:
 ssh:
   install-server: true
   allow-pw: false
+# First boot formats /home with it. Ubuntu Server has it, the desktop image does not.
+packages: [xfsprogs]
 codecs: {install: false}
 drivers: {install: false}
 oem: {install: false}

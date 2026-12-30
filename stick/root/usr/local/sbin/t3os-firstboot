@@ -88,9 +88,12 @@ check_clock() {
   timeout 30 python3 /usr/local/lib/t3os/clock.py || echo "t3os: time check failed, continuing"
 }
 
+# The desktop image of an RTX Spark has no curl.
+have_curl() { command -v curl >/dev/null || { "${apt[@]}" update && "${apt[@]}" install curl; }; }
+
 # Any HTTPS answer will do, also an error page. Some networks block Tailscale.
 online() {
-  until curl -sS -o /dev/null --max-time 10 https://pkgs.tailscale.com ||
+  until have_curl && curl -sS -o /dev/null --max-time 10 https://pkgs.tailscale.com ||
     curl -sS -o /dev/null --max-time 10 https://archive.ubuntu.com; do
     if ls /sys/class/net | grep -qE '^(e|wl)'; then
       status "waiting for internet (Wi-Fi or Ethernet)"
@@ -154,6 +157,18 @@ prepare_user() {
 claude() { as_user 'curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh | bash -s latest'; }
 
 codex() { as_user 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh'; }
+
+# Hermes, its gateway as a user service, and two plugins. /usr/local/share/t3os/hermes gives it
+# this PC's notes and screens. hermes-tern is its chat for the Tern terminal. Hermes asks for
+# --force because it is not in the plugin catalog.
+hermes() {
+  as_user 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh |
+    bash -s -- --non-interactive --skip-computer-use --install-gateway-service'
+  as_user 'mkdir -p ~/.hermes/plugins && ln -sfn /usr/local/share/t3os/hermes ~/.hermes/plugins/t3os &&
+    hermes plugins enable t3os'
+  as_user '[ -e ~/.hermes/plugins/hermes-tern ] ||
+    hermes plugins install alt-glitch/hermes-tern --force --enable </dev/null'
+}
 
 # The T3 Code server, as a user service.
 t3code() {
@@ -266,6 +281,7 @@ tools=$!
 try_step desktop "installing the agent screen"
 try_step claude "installing Claude Code"
 try_step codex "installing Codex"
+try_step hermes "installing Hermes (slow)"
 try_step t3code "installing T3 Code"
 ! kill -0 "$tools" 2>/dev/null || status "installing dev tools (slow)"
 if wait "$tools"; then finished+=("installing dev tools"); else failed+=(tools); fi

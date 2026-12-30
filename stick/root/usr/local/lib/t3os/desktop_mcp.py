@@ -160,8 +160,10 @@ def display() -> str:
             drop()
             session["lost_screen"] = True
         if "display" not in space:
-            with open(f"/proc/{os.getppid()}/comm") as f:
-                agent = f.read().strip()
+            agent = os.environ.get("T3OS_AGENT", "")
+            if not agent:
+                with open(f"/proc/{os.getppid()}/comm") as f:
+                    agent = f.read().strip()
             space.update(daemon({"op": "create", "key": session["key"],
                                  "label": f"{agent.capitalize()} · {os.path.basename(folder()) or '/'}"}))
             if session.pop("lost_screen", False):

@@ -51,6 +51,15 @@ if [ -d "$src/debs" ]; then
   curtin in-target -- update-grub
 fi
 
+if [ "$T3OS_PLATFORM" = rtx-spark ]; then
+  # The image has NVIDIA's kernel and its updates. These files are for the kernel of a PC.
+  rm "$t/etc/apt/sources.list.d/t3os-kernel.sources" "$t/etc/apt/preferences.d/t3os-kernel" \
+    "$t/etc/apt/apt.conf.d/52t3os-kernel"
+  # The image is a desktop. Agents use their own screens, so its login screen stays off and
+  # leaves the GPU and its memory to them. `sudo systemctl start gdm` opens it.
+  curtin in-target -- systemctl set-default multi-user.target
+fi
+
 # Remove `console=tty9` from the installed system: Ubuntu copies boot flags over,
 # and a failed boot on the installed PC must show its messages on the main screen.
 sed -i 's/ *console=tty9//g' "$t/etc/default/grub" "$t"/etc/default/grub.d/*.cfg "$t/boot/grub/grub.cfg" || true
@@ -69,7 +78,9 @@ fi
 chmod 600 "$t/etc/netplan/60-t3os.yaml"
 
 curtin in-target -- systemctl enable t3os-firstboot.service t3os-wifi.service hw-watchdog-load.service \
-  net-watchdog.timer chrony-wait.service cpu-performance.service t3os-kernel-check.service t3os-firewall.service
+  net-watchdog.timer chrony-wait.service t3os-kernel-check.service t3os-firewall.service
+# NVIDIA's image has its own service for the CPU of an RTX Spark.
+[ "$T3OS_PLATFORM" = rtx-spark ] || curtin in-target -- systemctl enable cpu-performance.service
 curtin in-target -- systemctl mask sleep.target suspend.target hibernate.target \
   hybrid-sleep.target suspend-then-hibernate.target
 # /tmp on disk. The 26.04 default is a RAM tmpfs that agents fill.

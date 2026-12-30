@@ -10,6 +10,9 @@
 # Environment variables already set win over the file.
 #   GITHUB_USER or SSH_KEYS_FILE  who may SSH in: the keys on github.com/<user>,
 #                                 or an authorized_keys file. One is required.
+#   T3OS_PLATFORM                 pc (default): an Intel or AMD PC, from Ubuntu Server.
+#                                 rtx-spark: an NVIDIA RTX Spark laptop, from Canonical's
+#                                 image for it, with its kernel and NVIDIA driver.
 #   T3OS_USER                     login name on the box (default: this user)
 #   T3OS_NAME                     full name (default: T3OS_USER)
 #   T3OS_HOSTNAME                 one fixed name, or
@@ -47,7 +50,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 cache=$here/.cache
 iso_name=ubuntu-26.04-live-server-amd64.iso
 iso_sha256=dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9
-base=${BASE_ISO:-$cache/$iso_name}
+iso_url=https://releases.ubuntu.com/26.04
+source_id=ubuntu-server
+installed_cmdline=quiet
 stage=$cache/stage
 fail() { echo "build: $*" >&2; exit 1; }
 
@@ -119,9 +124,9 @@ fetch_iso() {
   Fedora: sudo dnf install xorriso   Arch: sudo pacman -S libisoburn"
   mkdir -p "$cache"
   if [[ -s $base ]] && echo "$iso_sha256  $base" | check_sha 256 2>/dev/null; then return; fi
-  local url=https://releases.ubuntu.com/26.04
+  local url=$iso_url
   curl -fsSI -o /dev/null "$url/$iso_name" 2>/dev/null || url=https://old-releases.ubuntu.com/releases/26.04
-  echo "build: downloading $iso_name (about 3 GB)"
+  echo "build: downloading $iso_name (3 to 5 GB)"
   download "$url/$iso_name" "$base" "$iso_sha256" || fail "could not download $iso_name; run again to continue"
 }
 
@@ -132,6 +137,7 @@ layer=
 resolve() { python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
 fetch_layer() {
   local hash file=$cache/t3os-packages.squashfs
+  [[ $platform == pc ]] || return 0 # the layer has packages for Intel and AMD
   if [[ -n ${T3OS_LAYER:-} ]]; then
     [[ $T3OS_LAYER != none ]] || return 0
     [[ -f $T3OS_LAYER && -s $T3OS_LAYER ]] || fail "T3OS_LAYER: there is no file $T3OS_LAYER"
@@ -155,7 +161,7 @@ if [[ -n ${T3OS_CONFIG:-} ]]; then
   config=$(python3 - "$T3OS_CONFIG" <<'PY'
 import os, shlex, sys
 allowed = {
-    "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
+    "GITHUB_USER", "SSH_KEYS_FILE", "T3OS_PLATFORM", "T3OS_USER", "T3OS_NAME", "T3OS_HOSTNAME",
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
@@ -186,6 +192,21 @@ PY
     [[ -z $setting ]] || declare "$setting"
   done <<<"$config"
 fi
+platform=${T3OS_PLATFORM:-pc}
+case $platform in
+pc) ;;
+rtx-spark)
+  # From the SHA256SUMS next to it.
+  iso_name=rtx-spark-concept-rc5.iso
+  iso_sha256=918b8365c817b11f96d6147102c2fa54ca788f59af124d9ffe7801030a00a458
+  iso_url=https://silicon.canonical.com/nvidia-workstation/rtxspark/releases/resolute
+  source_id=ubuntu-desktop-minimal
+  # Its firmware names a serial port as the console, and then the screen stays empty.
+  installed_cmdline="quiet console=tty0"
+  ;;
+*) fail "T3OS_PLATFORM must be pc or rtx-spark" ;;
+esac
+base=${BASE_ISO:-$cache/$iso_name}
 # After the settings, because T3OS_LAYER can be one of them.
 if [[ ${1:-} == fetch ]]; then
   fetch_iso
@@ -303,6 +324,7 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
 
 # Settings the installed box reads from /etc/t3os/settings.
 {
+  echo "T3OS_PLATFORM=$platform"
   echo "T3OS_USER=$user"
   echo "T3OS_HOSTNAME=${T3OS_HOSTNAME:-}"
   echo "T3OS_HOSTNAME_PREFIX=$prefix"
@@ -312,16 +334,16 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
 } >"$stage/t3os/settings"
 # Any valid hash when there is none: late.sh locks the password then.
 hash=${T3OS_PASSWORD_HASH:-'$6$t3oslocked$U93gyTsCzTbERqNO60rU5PnMWUpYILx2cUWJBeZ0wnRII1qW6Hu/beGK8UmDz0ox0xBFgf8hijKHsNDRkk5y9/'}
-python3 - "$here/autoinstall.yaml" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash" \
+python3 - "$here/autoinstall.yaml" "$user" "${T3OS_NAME:-$user}" "$zone" "$hash" "$source_id" \
   >"$stage/autoinstall.yaml" <<'PY'
 import json, sys
-path, user, name, zone, hash = sys.argv[1:]
+path, user, name, zone, hash, source = sys.argv[1:]
 text = open(path).read()
 # The installer's YAML parser breaks an emoji that is written as two JSON escapes, so
 # escape only what YAML rejects or reads as a space, as for the Wi-Fi names below.
 escapes = {n: f"\\u{n:04x}" for n in (*range(0x7f, 0xa0), 0xfffe, 0xffff)}
 realname = json.dumps(name, ensure_ascii=False).translate(escapes)
-for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash)}.items():
+for k, v in {"@USER@": json.dumps(user), "@NAME@": realname, "@TIMEZONE@": zone, "@PASSWORD_HASH@": json.dumps(hash), "@SOURCE@": source}.items():
     text = text.replace(k, v)
 sys.stdout.reconfigure(encoding="utf-8")
 print(text, end="")
@@ -385,7 +407,7 @@ fetch() {
   echo "$(field "$1" SHA512)  $file" | check_sha 512
   cp "$file" "$stage/t3os/debs/"
 }
-if [[ -z $layer ]]; then
+if [[ -z $layer && $platform == pc ]]; then
   mkdir -p "$cache/debs" "$stage/t3os/debs"
   # From -updates: the release-day 7.3.0-9 panics when an MT7925 Wi-Fi card resets.
   packages stonking-updates main
@@ -400,9 +422,10 @@ fi
 
 # The menu starts the install by itself only when the internal disks are empty.
 title=${release/ (/, }
-python3 - "$here/grub.cfg" "${EXTRA_CMDLINE:-}" "${title%)}" >"$stage/grub.cfg" <<'PY'
+python3 - "$here/grub.cfg" "${EXTRA_CMDLINE:-}" "${title%)}" "$installed_cmdline" >"$stage/grub.cfg" <<'PY'
 import sys
-print(open(sys.argv[1]).read().replace("@EXTRA_CMDLINE@", sys.argv[2]).replace("@RELEASE@", sys.argv[3]), end="")
+path, extra, release, installed = sys.argv[1:]
+print(open(path).read().replace("@EXTRA_CMDLINE@", extra).replace("@RELEASE@", release).replace("@INSTALLED_CMDLINE@", installed), end="")
 PY
 
 maps=(-map "$stage/autoinstall.yaml" /autoinstall.yaml

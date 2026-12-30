@@ -1,0 +1,7 @@
+name: t3os
+label: t3os
+version: 0.1.0
+manifest_version: 2
+kind: standalone
+description: "Hermes on a t3os PC: the notes about this PC, and a screen of its own for each session."
+license: MIT

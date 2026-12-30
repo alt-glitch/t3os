@@ -3,6 +3,10 @@
 > [!WARNING]
 > This is an early alpha release. Use with caution. I'm sorry in advance for all the issues 🙃
 
+> [!NOTE]
+> This is a fork. It adds [NVIDIA RTX Spark laptops](docs/rtx-spark.md) (ARM), Hermes and Tern.
+> Everything else is from [pingdotgg/t3os](https://github.com/pingdotgg/t3os).
+
 ## t3os is not for you.
 
 It's not for me either. t3os was built for your agents.
@@ -111,7 +115,7 @@ Ultra) and two servers run versions from before 0.0.1.
 
 **Not tested:** laptops, older PCs, Intel Macs.
 
-**Does not work:** ARM processors.
+**Does not work:** ARM processors, except [RTX Spark laptops](docs/rtx-spark.md).
 
 - **t3os updates only with your yes.** An agent tells you about a new release and
   [updates the PC](docs/daily-use.md#updates) if you agree. The disk layout stays.
